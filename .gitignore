@@ -3,3 +3,5 @@ backend/.env
 backend/data/corpCode.cache.json
 frontend/dist/
 .DS_Store
+__pycache__/
+*.pyc

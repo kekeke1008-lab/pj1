@@ -19,14 +19,19 @@ export const api = {
     request("/companies", { method: "POST", body: JSON.stringify(payload) }),
   removeCompany: (corpCode) => request(`/companies/${corpCode}`, { method: "DELETE" }),
 
-  getFinancials: (corpCode, years = 3) =>
-    request(`/financials/${corpCode}?years=${years}`),
+  // withEbitda: 사업보고서 원문에서 감가상각비를 읽어 EBITDA를 붙인다(첫 조회가 느려 상세 페이지에서만 사용).
+  getFinancials: (corpCode, years = 3, withEbitda = false) =>
+    request(`/financials/${corpCode}?years=${years}${withEbitda ? "&withEbitda=1" : ""}`),
   getQuarterlyFinancials: (corpCode, count = 4) =>
     request(`/financials/${corpCode}/quarterly?count=${count}`),
   getFinancialAnalysis: (corpCode, years = 5, quarters = 4) =>
     request(`/financials/${corpCode}/analysis?years=${years}&quarters=${quarters}`),
 
   getCompanyProfile: (corpCode) => request(`/company-profile/${corpCode}`),
+
+  // 그룹 계열사 미상환 회사채(DART 채무증권 발행실적). refresh=true면 서버 캐시를 무시하고 다시 조회.
+  getGroupBonds: (group, refresh = false) =>
+    request(`/bonds?group=${encodeURIComponent(group)}${refresh ? "&refresh=1" : ""}`),
 
   getAllNews: () => request("/news/all"),
   getCompanyNews: (corpName, display = 20) =>
