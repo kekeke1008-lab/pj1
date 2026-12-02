@@ -33,6 +33,10 @@ export const api = {
   getGroupBonds: (group, refresh = false) =>
     request(`/bonds?group=${encodeURIComponent(group)}${refresh ? "&refresh=1" : ""}`),
 
+  // 영업기회 캘린더: 회사채·CP·메자닌 만기 + 최근 공시 이벤트. group="전체"면 담당업체 전체.
+  getCalendar: (group = "전체", refresh = false) =>
+    request(`/calendar?group=${encodeURIComponent(group)}${refresh ? "&refresh=1" : ""}`),
+
   getAllNews: () => request("/news/all"),
   getCompanyNews: (corpName, display = 20) =>
     request(`/news/${encodeURIComponent(corpName)}?display=${display}`),

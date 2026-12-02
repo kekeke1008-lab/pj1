@@ -58,6 +58,8 @@ export function parseRating(str) {
 }
 
 const isSenior = (kind) => /^회사채/.test(kind ?? "");
+const isHybrid = (kind) => /신종자본|조건부자본/.test(kind ?? "");
+const isShortTerm = (kind) => /기업어음|단기사채/.test(kind ?? "");
 const isRepaid = (flag) => /상환/.test(flag ?? "") && !/미상환/.test(flag ?? "");
 
 function reportPeriods(now = new Date()) {
@@ -138,18 +140,34 @@ async function load(apiKey, companies) {
   const jobs = companies.flatMap((c) => periods.map(([y, rc]) => ({ c, y, rc })));
   const results = await mapLimit(jobs, 4, ({ c, y, rc }) => fetchIssuance(apiKey, c.corpCode, y, rc));
 
-  // 1) 기재 행 정리
+  // 1) 기재 행 정리 (회사채·신종자본증권은 채권 단위로 묶고, CP·전단채는 따로 만기만 모은다)
   const records = [];
+  const shortTermMap = new Map(); // "발행사|발행일|만기일|금액" -> 최신 기재
+  const today = new Date().toISOString().slice(0, 10);
   results.forEach((rows, idx) => {
     const filer = jobs[idx].c.corpName;
     for (const r of rows) {
-      if (!isSenior(r.scrits_knd_nm)) continue; // CP·전단채·신종자본증권 제외
+      const kind = r.scrits_knd_nm;
+      if (isShortTerm(kind)) {
+        const maturityDate = toDate(r.mtd);
+        if (!maturityDate || maturityDate < today) continue;
+        const issuer = normalizeIssuer(r.isu_cmpny);
+        const key = [issuer, toDate(r.isu_de), maturityDate, amount(r.facvalu_totamt)].join("|");
+        const prev = shortTermMap.get(key);
+        if (!prev || (r.stlm_dt ?? "") > (prev.stlm_dt ?? "")) shortTermMap.set(key, { ...r, filer, issuer, maturityDate });
+        continue;
+      }
+      if (!isSenior(kind) && !isHybrid(kind)) continue;
       const issuer = normalizeIssuer(r.isu_cmpny);
       const issueDate = toDate(r.isu_de);
       const maturityDate = toDate(r.mtd);
       if (!issuer || !issueDate || !maturityDate) continue;
       const asOf = r.stlm_dt ?? "";
-      records.push({ ...r, filer, issuer, issueDate, maturityDate, asOf, rating: parseRating(r.evl_grad_instt) });
+      records.push({
+        ...r, filer, issuer, issueDate, maturityDate, asOf,
+        cls: isHybrid(kind) ? "hybrid" : "senior",
+        rating: parseRating(r.evl_grad_instt),
+      });
     }
   });
 
@@ -159,17 +177,17 @@ async function load(apiKey, companies) {
   const groups = [];
   for (const r of records) {
     const g = groups.find(
-      (x) => x.issuer === r.issuer && x.offering === (r.isu_mth_nm ?? "") &&
+      (x) => x.issuer === r.issuer && x.cls === r.cls && x.offering === (r.isu_mth_nm ?? "") &&
         near(x.issueDate, r.issueDate) && near(x.maturityDate, r.maturityDate)
     );
     if (g) g.items.push(r);
-    else groups.push({ issuer: r.issuer, offering: r.isu_mth_nm ?? "", issueDate: r.issueDate, maturityDate: r.maturityDate, items: [r] });
+    else groups.push({ issuer: r.issuer, cls: r.cls, offering: r.isu_mth_nm ?? "", issueDate: r.issueDate, maturityDate: r.maturityDate, items: [r] });
   }
 
   // 3) 발행사 신용등급: 가장 최근 발행분 기재들의 다수결(보고서 오타 흡수)
   const ratingByIssuer = new Map();
   const byIssuer = new Map();
-  for (const r of records) if (r.rating) (byIssuer.get(r.issuer) ?? byIssuer.set(r.issuer, []).get(r.issuer)).push(r);
+  for (const r of records) if (r.rating && r.cls === "senior") (byIssuer.get(r.issuer) ?? byIssuer.set(r.issuer, []).get(r.issuer)).push(r);
   for (const [issuer, list] of byIssuer) {
     const lastDate = list.reduce((m, r) => (r.issueDate > m ? r.issueDate : m), "");
     const votes = new Map();
@@ -192,8 +210,8 @@ async function load(apiKey, companies) {
   const newest = [...latestAsOf.values()].sort().pop() ?? "";
   const staleBefore = newest ? `${Number(newest.slice(0, 4)) - 2}${newest.slice(4)}` : "";
 
-  const today = new Date().toISOString().slice(0, 10);
   const bonds = [];
+  const hybrids = [];
   for (const g of groups) {
     const items = g.items.sort((a, b) => b.asOf.localeCompare(a.asOf));
     const latest = items[0];
@@ -206,7 +224,7 @@ async function load(apiKey, companies) {
     if (dropped || (staleBefore && latest.asOf < staleBefore)) continue;
     const amounts = new Set(items.map((r) => amount(r.facvalu_totamt)));
     const amt = amount(latest.facvalu_totamt);
-    bonds.push({
+    (g.cls === "hybrid" ? hybrids : bonds).push({
       issuer: displayIssuer(latest.issuer, latest.isu_cmpny),
       issuerKey: latest.issuer,
       issuerRaw: latest.isu_cmpny,
@@ -219,12 +237,29 @@ async function load(apiKey, companies) {
       coupon: coupon(latest.intrt),
       issueDate: latest.issueDate,
       maturityDate: latest.maturityDate,
-      rating: ratingByIssuer.get(latest.issuer) ?? null,
+      // 신종자본증권은 자체 등급(선순위보다 낮음)을, 회사채는 발행사 등급을 쓴다
+      rating: g.cls === "hybrid" ? latest.rating : ratingByIssuer.get(latest.issuer) ?? null,
       managers: (latest.mngt_cmpny ?? "").replace(/\s+/g, " ").trim(),
       asOf: latest.asOf || null,
     });
   }
   bonds.sort((a, b) => a.maturityDate.localeCompare(b.maturityDate) || a.issuer.localeCompare(b.issuer));
+  hybrids.sort((a, b) => a.issueDate.localeCompare(b.issueDate));
+
+  // CP·전단채: 최근 결산일 기준 잔존분의 만기를 발행사·만기일별로 합산(건수가 많아 개별 표시는 하지 않는다)
+  const shortTermAgg = new Map();
+  for (const r of shortTermMap.values()) {
+    if (isRepaid(r.repy_at)) continue;
+    const key = `${r.issuer}|${r.maturityDate}|${r.scrits_knd_nm}`;
+    const a = shortTermAgg.get(key) ?? {
+      issuer: displayIssuer(r.issuer, r.isu_cmpny), kind: /단기사채/.test(r.scrits_knd_nm) ? "전자단기사채" : "CP",
+      maturityDate: r.maturityDate, amount: 0, count: 0, asOf: r.stlm_dt ?? null, filer: r.filer,
+    };
+    a.amount += amount(r.facvalu_totamt) ?? 0;
+    a.count += 1;
+    shortTermAgg.set(key, a);
+  }
+  const shortTerm = [...shortTermAgg.values()].sort((a, b) => a.maturityDate.localeCompare(b.maturityDate));
 
   const balances = await mapLimit(companies, 4, async (c) => ({
     corpCode: c.corpCode,
@@ -237,6 +272,8 @@ async function load(apiKey, companies) {
     companies: companies.map((c) => ({ corpCode: c.corpCode, corpName: c.corpName })),
     issuerRatings: Object.fromEntries([...ratingByIssuer].map(([k, v]) => [displayIssuer(k), v])),
     bonds,
+    hybrids,
+    shortTerm,
     balances,
   };
 }
