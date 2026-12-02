@@ -5,7 +5,7 @@
 
 // 이자 지급 이후 차입 성격 부채: 단기/장기 차입금, 유동성장기부채, 사채, 리스부채
 const BORROWING_ID =
-  /(ShorttermBorrowings|CurrentPortionOfLongtermBorrowings|CurrentLoansReceived|CurrentBorrowingsAnd|CurrentBondsIssued|CurrentPortionOfBonds|NoncurrentPortionOfNoncurrentLoansReceived|NoncurrentPortionOfNoncurrentBondsIssued|LongtermBorrowings|^ifrs-full_BondsIssued$|LeaseLiabilities)/;
+  /(ShorttermBorrowings|CurrentPortionOfLongtermBorrowings|CurrentLoansReceived|CurrentBorrowingsAnd|CurrentBondsIssued|CurrentPortionOfBonds|NoncurrentPortionOfNoncurrentLoansReceived|NoncurrentPortionOfOtherNoncurrentBorrowings|NoncurrentPortionOfNoncurrentBorrowings|NoncurrentPortionOfNoncurrentBondsIssued|LongtermBorrowings|^ifrs-full_BondsIssued$|LeaseLiabilities)/;
 // 공백을 제거한 뒤 비교한다 ("단기 차입금", "비유동차입금의 비유동성 부분" 같은 표기 대응).
 const BORROWING_NAME =
   /^(단기|장기)차입금|^(단기|장기)?사채|^유동성(장기)?(차입금|부채|사채)|^비유동(차입금|사채)|^(유동|비유동)?리스부채/;
@@ -37,6 +37,8 @@ export function extractDerivedMetrics(rows, includeCashFlow = true) {
   let cash = 0;
   let hasCash = false;
 
+  let interestExpense = null; // 손익계산서에 '이자비용'이 따로 표시된 회사만(중간기는 누적값)
+
   const cf = {
     operatingCF: null,
     investingCF: null,
@@ -45,11 +47,21 @@ export function extractDerivedMetrics(rows, includeCashFlow = true) {
     interestPaid: null,
     taxPaid: null,
     cfDepreciation: null,
+    cashBeginning: null, // 현금흐름표상 기초 현금및현금성자산
+    cashEnding: null, // 현금흐름표상 기말 현금및현금성자산
   };
 
   for (const row of rows) {
     const id = row.account_id ?? "";
     const name = (row.account_nm ?? "").trim();
+    if (
+      (row.sj_div === "IS" || row.sj_div === "CIS") &&
+      interestExpense === null &&
+      (id === "ifrs-full_InterestExpense" || name.replace(/\s+/g, "") === "이자비용")
+    ) {
+      const v = toNumber(row.thstrm_add_amount || row.thstrm_amount);
+      if (v !== null) interestExpense = Math.abs(v);
+    }
     const amount = toNumber(row.thstrm_amount);
     if (amount === null) continue;
 
@@ -75,6 +87,10 @@ export function extractDerivedMetrics(rows, includeCashFlow = true) {
         cf.investingCF = amount;
       } else if (/CashFlowsFromUsedInFinancingActivities$/.test(id) && cf.financingCF === null) {
         cf.financingCF = amount;
+      } else if (/CashAndCashEquivalentsAtBeginningOfPeriodCf$/.test(id) && cf.cashBeginning === null) {
+        cf.cashBeginning = amount;
+      } else if (/CashAndCashEquivalentsAtEndOfPeriodCf$/.test(id) && cf.cashEnding === null) {
+        cf.cashEnding = amount;
       } else if (
         /^ifrs-full_Purchase(OfPropertyPlantAndEquipment|OfIntangibleAssets)ClassifiedAsInvestingActivities$/.test(id)
       ) {
@@ -98,6 +114,7 @@ export function extractDerivedMetrics(rows, includeCashFlow = true) {
   }
 
   const derived = {};
+  if (interestExpense !== null) derived.interestExpense = interestExpense;
   if (hasCash) derived.cashEquivalents = cash;
   if (hasBorrowing) {
     derived.grossBorrowings = grossBorrowings;

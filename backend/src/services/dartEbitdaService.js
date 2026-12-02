@@ -20,6 +20,8 @@ const WANTED = {
   "ifrs-full_DepreciationRightofuseAssets": "rightOfUse",
   "ifrs-full_AmortisationIntangibleAssetsOtherThanGoodwill": "intangible",
   "ifrs-full_DepreciationAndAmortisationExpense": "total",
+  "ifrs-full_AmortisationExpense": "intangibleAlt",
+  "ifrs-full_DepreciationExpense": "ppeAlt",
   "ifrs-full_AdjustmentsForDepreciationExpense": "cfDepreciation",
   "ifrs-full_AdjustmentsForAmortisationExpense": "cfAmortisation",
 };
@@ -46,9 +48,28 @@ async function downloadReportXml(apiKey, rceptNo) {
   return main.getData().toString("utf-8");
 }
 
+/**
+ * 일부 회사는 같은 표 안에서도 태그의 ADECIMAL을 0으로 잘못 달아 두어(표 단위는 백만원) 그대로 읽으면
+ * 값이 100만 분의 1로 줄어든다. 보고서에서 가장 많이 쓰인 음수 ADECIMAL을 표 단위로 보고 ADECIMAL이
+ * 0/누락인 값에 같은 단위를 적용한다.
+ */
+function modalDecimals(entries) {
+  const counts = new Map();
+  for (const e of entries) if (Number.isFinite(e.decimals) && e.decimals < 0) counts.set(e.decimals, (counts.get(e.decimals) ?? 0) + 1);
+  let best = 0;
+  let bestN = 0;
+  for (const [d, n] of counts) if (n > bestN) [best, bestN] = [d, n];
+  return best;
+}
+
+const toWon = (e, fallbackDecimals) => {
+  const d = Number.isFinite(e.decimals) && e.decimals < 0 ? e.decimals : fallbackDecimals;
+  return e.value * 10 ** -d;
+};
+
 /** 원문에서 (연결/개별, 연도)별 감가·상각 관련 사실값을 뽑는다. 금액은 원 단위. */
 export function parseDepreciationFacts(content) {
-  const facts = {}; // "CFS|2025" -> { ppe, rightOfUse, ... }
+  const entries = [];
   TAG.lastIndex = 0;
   let m;
   while ((m = TAG.exec(content)) !== null) {
@@ -69,17 +90,20 @@ export function parseDepreciationFacts(content) {
 
     const digits = m[2].replace(/[^\d.]/g, "");
     if (!digits) continue;
-    // ADECIMAL(-3 = 천원, -6 = 백만원)으로 표시 단위를 원 단위로 환산한다.
-    const decimals = Number(attrs.ADECIMAL);
-    const scale = Number.isFinite(decimals) && decimals < 0 ? 10 ** -decimals : 1;
-    const bucket = (facts[`${fsDiv}|${period[1]}`] ??= {});
-    bucket[key] ??= Number(digits) * scale;
+    entries.push({ key, bucketKey: `${fsDiv}|${period[1]}`, value: Number(digits), decimals: Number(attrs.ADECIMAL) });
+  }
+  const fallback = modalDecimals(entries);
+  const facts = {}; // "CFS|2025" -> { ppe, rightOfUse, ... }
+  for (const e of entries) {
+    const bucket = (facts[e.bucketKey] ??= {});
+    bucket[e.key] ??= toWon(e, fallback);
   }
   return facts;
 }
 
 function totalDepreciation(f) {
-  const parts = (f.ppe ?? 0) + (f.investmentProperty ?? 0) + (f.rightOfUse ?? 0) + (f.intangible ?? 0);
+  const parts =
+    (f.ppe ?? f.ppeAlt ?? 0) + (f.investmentProperty ?? 0) + (f.rightOfUse ?? 0) + (f.intangible ?? f.intangibleAlt ?? 0);
   if (parts > 0) return parts;
   const cf = (f.cfDepreciation ?? 0) + (f.cfAmortisation ?? 0);
   if (cf > 0) return cf;
@@ -122,4 +146,112 @@ export function attachEbitda(years, depreciationByYear) {
     if (da === null || y.operatingProfit === undefined) return y;
     return { ...y, depreciationAmortization: da, ebitda: y.operatingProfit + da };
   });
+}
+
+// ---------------------------------------------------------------- 분기·반기(중간기) 감가상각비
+// 중간기 보고서의 주석 태그는 누적(연초~분기말) 값에 'A'가 붙은 기간코드를 쓴다:
+//   FQA = 1분기, HYA = 반기(상반기 누적), TQA = 3분기(1~3분기 누적)  (A 없는 FQ/HY/TQ는 해당 분기 단독 값)
+// 연결/개별 구분 축 이외의 축(자산 종류 등)이 붙은 세부 값은 제외하고 합계 값만 쓴다.
+const INTERIM_CODES = {
+  "ifrs-full_DepreciationPropertyPlantAndEquipment": "ppe",
+  "ifrs-full_DepreciationExpense": "ppeAlt",
+  "ifrs-full_DepreciationInvestmentProperty": "investmentProperty",
+  "ifrs-full_DepreciationRightofuseAssets": "rightOfUse",
+  "ifrs-full_AmortisationIntangibleAssetsOtherThanGoodwill": "intangible",
+  "ifrs-full_AmortisationExpense": "intangibleAlt",
+};
+const INTERIM_MONTH = { FQ: "03", HY: "06", TQ: "09" };
+
+/** { "CFS|2026.06|C": {ppe, ...} } — 당기(C)·전기(P) 누적값, 금액은 원 단위 */
+export function parseInterimDepreciationFacts(content) {
+  const entries = [];
+  TAG.lastIndex = 0;
+  let m;
+  while ((m = TAG.exec(content)) !== null) {
+    const attrs = {};
+    ATTR.lastIndex = 0;
+    let a;
+    while ((a = ATTR.exec(m[1])) !== null) attrs[a[1]] = a[2];
+    const key = INTERIM_CODES[attrs.ACODE];
+    if (!key) continue;
+    const ctx = attrs.ACONTEXT ?? "";
+    const period = ctx.match(/^([CP])FY(\d{4})d(FQ|HY|TQ)A_/);
+    if (!period) continue;
+    const otherAxes = ctx.replace(/ConsolidatedAndSeparateFinancialStatementsAxis/g, "").match(/Axis/g) ?? [];
+    if (otherAxes.length) continue;
+    const fsDiv = ctx.includes("ConsolidatedMember") ? "CFS" : ctx.includes("SeparateMember") ? "OFS" : null;
+    if (!fsDiv) continue;
+    const digits = m[2].replace(/[^\d.]/g, "");
+    if (!digits) continue;
+    entries.push({
+      key,
+      bucketKey: `${fsDiv}|${period[2]}.${INTERIM_MONTH[period[3]]}|${period[1]}`,
+      value: Number(digits),
+      decimals: Number(attrs.ADECIMAL),
+    });
+  }
+  // 표 단위 보정에는 세부(자산 종류별) 값까지 포함해 가장 흔한 ADECIMAL을 본다.
+  const fallback = modalDecimals(entries.concat(scanAllDecimals(content)));
+  const facts = {};
+  for (const e of entries) {
+    const bucket = (facts[e.bucketKey] ??= {});
+    bucket[e.key] ??= toWon(e, fallback);
+  }
+  return facts;
+}
+
+/** 세부 값(축이 여러 개 붙은 값)의 ADECIMAL도 단위 추정에 쓰기 위해 감가상각 관련 태그의 ADECIMAL만 훑는다. */
+function scanAllDecimals(content) {
+  const out = [];
+  TAG.lastIndex = 0;
+  let m;
+  while ((m = TAG.exec(content)) !== null) {
+    if (!/ACODE="ifrs-full_Depreciation|ACODE="ifrs-full_Amortisation/.test(m[1])) continue;
+    const d = /ADECIMAL="(-?\d+)"/.exec(m[1]);
+    if (d) out.push({ decimals: Number(d[1]) });
+  }
+  return out;
+}
+
+async function findInterimReportNo(apiKey, corpCode, year, month) {
+  const url = new URL(`${DART_BASE}/list.json`);
+  url.searchParams.set("crtfc_key", apiKey);
+  url.searchParams.set("corp_code", corpCode);
+  url.searchParams.set("bgn_de", `${year}0101`);
+  url.searchParams.set("end_de", `${year + 1}1231`);
+  url.searchParams.set("pblntf_ty", "A");
+  url.searchParams.set("page_count", "100");
+  const json = await (await fetch(url)).json();
+  const label = `(${year}.${month})`;
+  // 정정공시가 있으면 가장 최근(목록 첫 번째) 것을 쓴다.
+  return (json.list ?? []).find((i) => /(분기|반기)보고서/.test(i.report_nm) && i.report_nm.includes(label))?.rcept_no ?? null;
+}
+
+function interimTotal(f) {
+  if (!f) return null;
+  const ppe = f.ppe ?? f.ppeAlt ?? 0;
+  const intangible = f.intangible ?? f.intangibleAlt ?? 0;
+  const total = ppe + (f.investmentProperty ?? 0) + (f.rightOfUse ?? 0) + intangible;
+  return total > 0 ? total : null;
+}
+
+const interimCache = new Map();
+
+/** 해당 중간기 보고서의 누적 감가상각비 합계(원). { CFS: 원|null, OFS: 원|null } */
+export function getInterimDepreciation(apiKey, corpCode, year, month) {
+  const key = `${corpCode}:${year}.${month}`;
+  const hit = interimCache.get(key);
+  if (hit) return hit;
+  const promise = (async () => {
+    const rceptNo = await findInterimReportNo(apiKey, corpCode, year, month);
+    if (!rceptNo) return { CFS: null, OFS: null, rceptNo: null };
+    const facts = parseInterimDepreciationFacts(await downloadReportXml(apiKey, rceptNo));
+    const pick = (div) => interimTotal(facts[`${div}|${year}.${month}|C`]);
+    return { CFS: pick("CFS"), OFS: pick("OFS"), rceptNo };
+  })().catch((err) => {
+    interimCache.delete(key);
+    throw err;
+  });
+  interimCache.set(key, promise);
+  return promise;
 }

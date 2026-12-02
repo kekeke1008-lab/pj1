@@ -51,7 +51,7 @@ const BS_FIELDS = new Set([
 const INCOME_FIELDS = new Set(["revenue", "operatingProfit", "netIncome"]);
 const INCOME_SJ_PRIORITY = { IS: 0, CIS: 1 };
 
-async function callDart(endpoint, params) {
+export async function callDart(endpoint, params) {
   const url = new URL(`${DART_BASE}/${endpoint}`);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
@@ -69,7 +69,7 @@ async function callDart(endpoint, params) {
   return json;
 }
 
-function extractMetrics(rows, includeCashFlow = true) {
+export function extractMetrics(rows, includeCashFlow = true) {
   return { ...extractBasicMetrics(rows), ...extractDerivedMetrics(rows, includeCashFlow) };
 }
 
@@ -105,7 +105,7 @@ function extractBasicMetrics(rows) {
 }
 
 // 연결(CFS)과 개별(OFS)은 서로 다른 재무제표이므로 폴백하지 않고 각각 독립적으로 조회한다.
-async function fetchDivisionRows(apiKey, corpCode, year, reportCode, fsDiv) {
+export async function fetchDivisionRows(apiKey, corpCode, year, reportCode, fsDiv) {
   const json = await callDart("fnlttSinglAcntAll.json", {
     crtfc_key: apiKey,
     corp_code: corpCode,
@@ -113,7 +113,8 @@ async function fetchDivisionRows(apiKey, corpCode, year, reportCode, fsDiv) {
     reprt_code: reportCode,
     fs_div: fsDiv,
   });
-  return json.list ?? [];
+  // 2019년 이전 보고서는 구 택소노미 접두어(ifrs_)를 쓴다 — 현재 코드(ifrs-full_)로 통일해 같은 규칙으로 읽는다.
+  return (json.list ?? []).map((r) => ({ ...r, account_id: (r.account_id ?? "").replace(/^ifrs_/, "ifrs-full_") }));
 }
 
 /**
