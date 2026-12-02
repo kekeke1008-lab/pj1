@@ -7,6 +7,7 @@ const DEFAULT_ASSUMPTION = {
   spreads: { "AA+": -25, AA: -12.5, "AA-": 0, "A+": 40, A: 75, "A-": 140, "BBB+": 300 },
 };
 const STORAGE_KEY = "bonds.assumption.v1";
+const ALL = "전체"; // 담당업체 전체
 
 function loadAssumption() {
   try {
@@ -55,13 +56,13 @@ function weighted(list, valueOf) {
 }
 
 function downloadCsv(group, rows) {
-  const head = ["만기일", "분기", "발행사", "구분", "신용등급", "금액(억원)", "금리(%)", "추정민평(%)", "쿠폰-민평(bp)",
+  const head = ["만기일", "분기", "그룹", "발행사", "구분", "신용등급", "금액(억원)", "금리(%)", "추정민평(%)", "쿠폰-민평(bp)",
     "발행일", "주관사", "신한투자 주관", "외화환산", "기재 기준일", "신고회사"];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = [head.map(esc).join(",")];
   for (const b of rows) {
     lines.push([
-      b.maturityDate, quarterOf(b.maturityDate), b.issuer, b.offering, b.rating ?? "", eok(b.amount)?.toFixed(1),
+      b.maturityDate, quarterOf(b.maturityDate), b.group ?? "", b.issuer, b.offering, b.rating ?? "", eok(b.amount)?.toFixed(1),
       b.coupon ?? "", b.estYield?.toFixed(3) ?? "", b.gapBp ?? "", b.issueDate, b.managers, isShinhan(b) ? "O" : "",
       b.fxConverted ? "O" : "", b.asOf ?? "", b.filer,
     ].map(esc).join(","));
@@ -70,7 +71,7 @@ function downloadCsv(group, rows) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${group}_회사채만기.csv`;
+  a.download = `${group === ALL ? "담당업체전체" : group}_회사채만기.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -160,7 +161,7 @@ export default function Bonds() {
     api.listCompanies().then(({ companies }) => {
       const names = [...new Set(companies.map((c) => c.group))];
       setGroups(names);
-      setGroup((g) => g || names[0] || "");
+      setGroup((g) => g || ALL);
     });
   }, []);
 
@@ -220,6 +221,8 @@ export default function Bonds() {
       ? aggregate(rows, (b) => quarterOf(b.maturityDate)).sort((a, b) => a.key.localeCompare(b.key))
       : aggregate(rows, (b) => b.maturityDate.slice(0, 4)).sort((a, b) => a.key.localeCompare(b.key));
   const byIssuer = aggregate(rows, (b) => b.issuer).sort((a, b) => b.total - a.total);
+  const isAll = group === ALL;
+  const byGroup = aggregate(rows, (b) => b.group ?? "-").sort((a, b) => b.total - a.total);
 
   return (
     <div className="space-y-4">
@@ -227,11 +230,12 @@ export default function Bonds() {
         <div>
           <h2 className="text-xl font-bold">회사채 만기</h2>
           <p className="text-sm text-slate-500">
-            DART 정기보고서 '채무증권 발행실적' 기준 미상환 회사채 (CP·전단채·신종자본증권 제외)
+            DART 정기보고서 '채무증권 발행실적' 기준 미상환 회사채 (CP·전단채·신종자본증권 제외) · 설정에 등록한 담당업체 기준
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <select className="rounded border px-2 py-1" value={group} onChange={(e) => { setGroup(e.target.value); setYear(""); }}>
+            <option value={ALL}>담당업체 전체</option>
             {groups.map((g) => (
               <option key={g}>{g}</option>
             ))}
@@ -311,7 +315,7 @@ export default function Bonds() {
       {error && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
       {loading && !data && (
         <div className="rounded border bg-white p-6 text-center text-sm text-slate-500">
-          DART에서 계열사 회사채 발행 내역을 모으는 중입니다(처음 한 번은 10~30초 걸립니다)…
+          DART에서 계열사 회사채 발행 내역을 모으는 중입니다(처음 한 번은 그룹당 10초 안팎, 전체는 1~2분 걸릴 수 있습니다)…
         </div>
       )}
 
@@ -342,14 +346,15 @@ export default function Bonds() {
 
           <div className="grid gap-3 md:grid-cols-2">
             <AggTable title={year && year !== "전체" ? "분기별 만기" : "연도별 만기"} rows={byPeriod} />
-            <AggTable title="발행사별 만기" rows={byIssuer} />
+            <AggTable title={isAll ? "그룹별 만기" : "발행사별 만기"} rows={isAll ? byGroup : byIssuer} />
           </div>
+          {isAll && <AggTable title="발행사별 만기" rows={byIssuer} />}
 
           <div className="overflow-x-auto rounded-lg border bg-white">
             <table className="w-full min-w-[1100px] text-sm">
               <thead className="bg-slate-800 text-xs text-white">
                 <tr>
-                  {["만기일", "분기", "발행사", "구분", "등급", "금액(억원)", "금리", "추정 민평", "쿠폰−민평", "발행일", "주관사", "신한"].map((h) => (
+                  {["만기일", "분기", ...(isAll ? ["그룹"] : []), "발행사", "구분", "등급", "금액(억원)", "금리", "추정 민평", "쿠폰−민평", "발행일", "주관사", "신한"].map((h) => (
                     <th key={h} className="px-2 py-2 text-left font-medium">{h}</th>
                   ))}
                 </tr>
@@ -359,6 +364,7 @@ export default function Bonds() {
                   <tr key={`${b.issuer}-${b.issueDate}-${b.maturityDate}-${i}`} className="border-t hover:bg-slate-50">
                     <td className="px-2 py-1 whitespace-nowrap">{b.maturityDate}</td>
                     <td className="px-2 py-1">{quarterOf(b.maturityDate)}</td>
+                    {isAll && <td className="px-2 py-1 whitespace-nowrap text-slate-500">{b.group}</td>}
                     <td className="px-2 py-1 whitespace-nowrap">{b.issuer}</td>
                     <td className="px-2 py-1 whitespace-nowrap">
                       {b.offering}
@@ -384,7 +390,7 @@ export default function Bonds() {
                 ))}
                 {!rows.length && (
                   <tr>
-                    <td colSpan={12} className="p-6 text-center text-slate-500">조건에 맞는 회사채가 없습니다.</td>
+                    <td colSpan={isAll ? 13 : 12} className="p-6 text-center text-slate-500">조건에 맞는 회사채가 없습니다.</td>
                   </tr>
                 )}
               </tbody>
@@ -399,6 +405,7 @@ export default function Bonds() {
             <table className="w-full min-w-[800px] text-sm">
               <thead className="text-xs text-slate-500">
                 <tr>
+                  {isAll && <th className="text-left font-medium">그룹</th>}
                   <th className="text-left font-medium">회사</th>
                   <th className="text-left font-medium">기준일</th>
                   {BUCKETS.map(([, label]) => (
@@ -409,6 +416,7 @@ export default function Bonds() {
               <tbody>
                 {data.balances.map((c) => (
                   <tr key={c.corpCode} className="border-t">
+                    {isAll && <td className="py-1 text-slate-500">{c.group}</td>}
                     <td className="py-1">{c.corpName}</td>
                     <td>{c.balance?.asOf ?? "공시 없음"}</td>
                     {BUCKETS.map(([k]) => (
