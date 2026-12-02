@@ -29,6 +29,10 @@ export const api = {
 
   getCompanyProfile: (corpCode) => request(`/company-profile/${corpCode}`),
 
+  // 그룹 계열사 미상환 회사채(DART 채무증권 발행실적). refresh=true면 서버 캐시를 무시하고 다시 조회.
+  getGroupBonds: (group, refresh = false) =>
+    request(`/bonds?group=${encodeURIComponent(group)}${refresh ? "&refresh=1" : ""}`),
+
   getAllNews: () => request("/news/all"),
   getCompanyNews: (corpName, display = 20) =>
     request(`/news/${encodeURIComponent(corpName)}?display=${display}`),

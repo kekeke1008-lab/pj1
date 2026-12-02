@@ -2,6 +2,7 @@ import { NavLink, Route, Routes } from "react-router-dom";
 import Dashboard from "./pages/Dashboard.jsx";
 import CompanyDetail from "./pages/CompanyDetail.jsx";
 import Settings from "./pages/Settings.jsx";
+import Bonds from "./pages/Bonds.jsx";
 
 const navLinkClass = ({ isActive }) =>
   `px-3 py-2 rounded-md text-sm font-medium ${
@@ -18,6 +19,9 @@ export default function App() {
             <NavLink to="/" end className={navLinkClass}>
               대시보드
             </NavLink>
+            <NavLink to="/bonds" className={navLinkClass}>
+              회사채 만기
+            </NavLink>
             <NavLink to="/settings" className={navLinkClass}>
               설정
             </NavLink>
@@ -29,6 +33,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/company/:corpCode" element={<CompanyDetail />} />
+          <Route path="/bonds" element={<Bonds />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>
       </main>
