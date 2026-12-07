@@ -1,4 +1,5 @@
 import { formatKRW, formatPercent } from "../utils/format.js";
+import ScrollToLatest from "./ScrollToLatest.jsx";
 
 const ROWS = [
   { key: "revenue", label: "매출액" },
@@ -20,13 +21,13 @@ export default function QuarterlyFinancialTable({ periods }) {
 
   return (
     <div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
+      <ScrollToLatest dependsOn={valid.length}>
+        <table className="min-w-full whitespace-nowrap text-[13px] sm:text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-left text-slate-500">
-              <th className="py-2 pr-4 font-medium">항목</th>
+              <th className="sticky left-0 bg-white py-2 pr-3 font-medium sm:pr-4">항목</th>
               {valid.map((p) => (
-                <th key={`${p.year}-${p.period}`} className="py-2 pr-4 font-medium">
+                <th key={`${p.year}-${p.period}`} className="py-2 pr-3 font-medium sm:pr-4">
                   {p.year} {p.period}
                 </th>
               ))}
@@ -35,18 +36,18 @@ export default function QuarterlyFinancialTable({ periods }) {
           <tbody>
             {ROWS.map((row) => (
               <tr key={row.key} className="border-b border-slate-100">
-                <td className="py-2 pr-4 text-slate-600">{row.label}</td>
+                <td className="sticky left-0 min-w-[6.5rem] max-w-[7rem] whitespace-normal bg-white py-2 pr-2 text-slate-600 sm:max-w-none sm:whitespace-nowrap sm:pr-4">{row.label}</td>
                 {valid.map((p) => (
-                  <td key={`${p.year}-${p.period}`} className="py-2 pr-4">
+                  <td key={`${p.year}-${p.period}`} className="py-2 pr-3 sm:pr-4">
                     {formatKRW(p[row.key])}
                   </td>
                 ))}
               </tr>
             ))}
             <tr className="border-b border-slate-100">
-              <td className="py-2 pr-4 text-slate-600">부채비율</td>
+              <td className="sticky left-0 min-w-[6.5rem] max-w-[7rem] whitespace-normal bg-white py-2 pr-2 text-slate-600 sm:max-w-none sm:whitespace-nowrap sm:pr-4">부채비율</td>
               {valid.map((p) => (
-                <td key={`${p.year}-${p.period}`} className="py-2 pr-4">
+                <td key={`${p.year}-${p.period}`} className="py-2 pr-3 sm:pr-4">
                   {formatPercent(
                     p.totalLiabilities !== undefined && p.totalEquity
                       ? (p.totalLiabilities / p.totalEquity) * 100
@@ -56,9 +57,9 @@ export default function QuarterlyFinancialTable({ periods }) {
               ))}
             </tr>
             <tr>
-              <td className="py-2 pr-4 text-slate-600">차입금의존도</td>
+              <td className="sticky left-0 min-w-[6.5rem] max-w-[7rem] whitespace-normal bg-white py-2 pr-2 text-slate-600 sm:max-w-none sm:whitespace-nowrap sm:pr-4">차입금의존도</td>
               {valid.map((p) => (
-                <td key={`${p.year}-${p.period}`} className="py-2 pr-4">
+                <td key={`${p.year}-${p.period}`} className="py-2 pr-3 sm:pr-4">
                   {formatPercent(
                     p.grossBorrowings !== undefined && p.totalAssets
                       ? (p.grossBorrowings / p.totalAssets) * 100
@@ -69,7 +70,7 @@ export default function QuarterlyFinancialTable({ periods }) {
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollToLatest>
       <p className="mt-2 text-xs text-slate-400">
         매출액·영업이익·당기순이익은 1분기를 제외하면 연초부터 해당 분기말까지의 누적 금액입니다
         (DART 분기·반기보고서 기준).

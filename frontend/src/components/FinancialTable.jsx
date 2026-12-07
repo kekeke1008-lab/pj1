@@ -1,4 +1,5 @@
 import { formatKRW, formatPercent, formatMultiple } from "../utils/format.js";
+import ScrollToLatest from "./ScrollToLatest.jsx";
 
 const ratio = (num, den) => (num !== undefined && den ? (num / den) * 100 : null);
 const multiple = (num, den) => (num !== undefined && den > 0 ? num / den : null);
@@ -48,13 +49,13 @@ export default function FinancialTable({ years }) {
 
   return (
     <div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
+      <ScrollToLatest dependsOn={validYears.length}>
+        <table className="min-w-full whitespace-nowrap text-[13px] sm:text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-left text-slate-500">
-              <th className="py-2 pr-4 font-medium">항목</th>
+              <th className="sticky left-0 bg-white py-2 pr-3 font-medium sm:pr-4">항목</th>
               {validYears.map((y) => (
-                <th key={y.year} className="py-2 pr-4 font-medium">
+                <th key={y.year} className="py-2 pr-3 font-medium sm:pr-4">
                   {y.year}
                 </th>
               ))}
@@ -63,16 +64,16 @@ export default function FinancialTable({ years }) {
           <tbody>
             {ROWS.map((row) =>
               row.section ? (
-                <tr key={row.section} className="bg-slate-50">
+                <tr key={`section-${row.section}`} className="bg-slate-50">
                   <td colSpan={validYears.length + 1} className="py-1.5 pl-1 text-xs font-semibold text-slate-500">
-                    {row.section}
+                    <span className="sticky left-1">{row.section}</span>
                   </td>
                 </tr>
               ) : (
                 <tr key={row.label} className="border-b border-slate-100">
-                  <td className="py-2 pr-4 text-slate-600">{row.label}</td>
+                  <td className="sticky left-0 min-w-[6.5rem] max-w-[7rem] whitespace-normal bg-white py-2 pr-2 text-slate-600 sm:max-w-none sm:whitespace-nowrap sm:pr-4">{row.label}</td>
                   {validYears.map((y) => (
-                    <td key={y.year} className="py-2 pr-4">
+                    <td key={y.year} className="py-2 pr-3 sm:pr-4">
                       {row.get(y)}
                     </td>
                   ))}
@@ -81,7 +82,7 @@ export default function FinancialTable({ years }) {
             )}
           </tbody>
         </table>
-      </div>
+      </ScrollToLatest>
       <p className="mt-2 text-xs text-slate-400 leading-relaxed">
         총차입금 = 단기·장기차입금 + 사채 + 리스부채 / 현금성자산 = 현금및현금성자산 + 단기금융상품 / EBITDA = 영업이익 +
         감가상각비·무형자산상각비(사업보고서 주석 기준, 최근 2개 사업연도만 제공되며 이전 연도는 "-") / 이자 지급·법인세 납부는

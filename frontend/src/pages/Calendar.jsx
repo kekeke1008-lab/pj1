@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { isMainRating } from "../utils/ratings.js";
 
@@ -71,6 +71,13 @@ export default function Calendar() {
   const [selected, setSelected] = useState(null);
   const [allRatings, setAllRatings] = useState(false); // false면 회사채 만기는 A- 이상만
   const [market, setMarket] = useState(null);
+  const listRef = useRef(null); // 휴대폰에서 날짜를 누르면 상세 목록으로 이동
+
+  useEffect(() => {
+    if (selected && window.matchMedia("(max-width: 767px)").matches) {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selected]);
 
   useEffect(() => {
     api.getMarketRates().then(setMarket).catch(() => setMarket(null));
@@ -164,7 +171,7 @@ export default function Calendar() {
       </div>
 
       {market?.rates?.aaMinus3y && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-white px-3 py-2 text-sm">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border bg-white px-3 py-2 text-sm md:flex md:flex-wrap md:items-center md:gap-x-4">
           {["aaMinus3y", "bbbMinus3y", "ktb3y", "cp91"].map((k) =>
             market.rates[k] ? (
               <span key={k}>
@@ -173,7 +180,7 @@ export default function Calendar() {
               </span>
             ) : null
           )}
-          <span className="text-xs text-slate-400">{market.rates.aaMinus3y.date} 기준 · {market.source}</span>
+          <span className="col-span-2 text-xs text-slate-400">{market.rates.aaMinus3y.date} 기준 · {market.source}</span>
         </div>
       )}
 
@@ -265,7 +272,7 @@ export default function Calendar() {
               </div>
             </div>
 
-            <div className="rounded-lg border bg-white p-3">
+            <div ref={listRef} className="scroll-mt-14 rounded-lg border bg-white p-3">
               <div className="mb-1 flex items-center justify-between">
                 <h3 className="text-sm font-semibold">
                   {selected ? `${selected} 일정` : `${cursor.year}년 ${cursor.month + 1}월 전체 일정`} ({listEvents.length}건)

@@ -6,6 +6,20 @@ body {
   @apply bg-slate-50 text-slate-900;
 }
 
+/* 휴대폰: iOS는 16px 미만 입력칸에 포커스하면 화면이 확대되므로 16px로 맞춘다. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* 하단 탭바가 홈 인디케이터와 겹치지 않게 */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 /* PDF 요약본: 화면에는 숨기고, 인쇄(브라우저의 "PDF로 저장") 시에만 해당 영역만 보여준다. */
 @media print {
   body * {

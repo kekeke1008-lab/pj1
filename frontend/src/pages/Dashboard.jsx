@@ -111,12 +111,18 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 md:space-y-8">
+      <button
+        onClick={() => document.getElementById("news-feed")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        className="w-full rounded-lg border border-slate-200 bg-white py-2 text-sm font-medium text-slate-600 md:hidden"
+      >
+        뉴스 피드 바로가기 ↓
+      </button>
       <section>
         {groups.map(([groupName, list]) => (
-          <div key={groupName} className="mb-6">
+          <div key={groupName} className="mb-4 md:mb-6">
             <h2 className="mb-2 text-sm font-semibold text-slate-500">{groupName}</h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
               {list.map((c) => (
                 <CompanyCard
                   key={c.corpCode}
@@ -131,18 +137,18 @@ export default function Dashboard() {
         ))}
       </section>
 
-      <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <section id="news-feed" className="scroll-mt-14 rounded-lg border border-slate-200 bg-white p-3 md:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold text-slate-800">뉴스 피드</h2>
           <RefreshButton onRefresh={loadNews} loading={loadingNews} lastUpdated={lastUpdated} />
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
           {companyNames.map((name) => (
             <button
               key={name}
               onClick={() => setNewsFilter(name)}
-              className={`text-xs rounded-full px-2.5 py-1 ${
+              className={`flex-none whitespace-nowrap rounded-full px-3 py-1.5 text-xs md:px-2.5 md:py-1 ${
                 newsFilter === name
                   ? "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"

@@ -161,6 +161,7 @@ export default function Bonds() {
   const [offering, setOffering] = useState("전체");
   const [ratingsOn, setRatingsOn] = useState(() => new Set(MAIN_RATINGS));
   const [assumption, setAssumption] = useState(loadAssumption);
+  const [showBalances, setShowBalances] = useState(false); // 휴대폰에서 잔액 대조표 펼침 여부
   const [showAssumption, setShowAssumption] = useState(false);
   const [market, setMarket] = useState(null);
 
@@ -264,36 +265,37 @@ export default function Bonds() {
             DART 정기보고서 '채무증권 발행실적' 기준 미상환 회사채 (CP·전단채·신종자본증권 제외) · 설정에 등록한 담당업체 기준
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <select className="rounded border px-2 py-1" value={group} onChange={(e) => { setGroup(e.target.value); setYear(""); }}>
+        <div className="grid w-full grid-cols-3 gap-2 text-sm md:flex md:w-auto md:flex-wrap md:items-center">
+          <select className="col-span-3 rounded border bg-white px-2 py-2 md:py-1" value={group} onChange={(e) => { setGroup(e.target.value); setYear(""); }}>
             <option value={ALL}>담당업체 전체</option>
             {groups.map((g) => (
               <option key={g}>{g}</option>
             ))}
           </select>
-          <select className="rounded border px-2 py-1" value={year} onChange={(e) => setYear(e.target.value)}>
+          <select className="col-span-2 rounded border bg-white px-2 py-2 md:py-1" value={year} onChange={(e) => setYear(e.target.value)}>
             <option value="전체">전체 만기</option>
             {years.map((y) => (
               <option key={y} value={y}>{y}년 만기</option>
             ))}
           </select>
-          <select className="rounded border px-2 py-1" value={offering} onChange={(e) => setOffering(e.target.value)}>
+          <select className="rounded border bg-white px-2 py-2 md:py-1" value={offering} onChange={(e) => setOffering(e.target.value)}>
             <option>전체</option>
             <option>공모</option>
             <option>사모</option>
           </select>
-          <button className="rounded border px-3 py-1 hover:bg-slate-100" onClick={() => setShowAssumption((v) => !v)}>
+          <button className="rounded border bg-white px-2 py-2 hover:bg-slate-100 md:px-3 md:py-1" onClick={() => setShowAssumption((v) => !v)}>
             민평 가정
           </button>
           <button
-            className="rounded border px-3 py-1 hover:bg-slate-100 disabled:opacity-50"
+            className="rounded border bg-white px-2 py-2 hover:bg-slate-100 disabled:opacity-50 md:px-3 md:py-1"
             disabled={!rows.length}
             onClick={() => downloadCsv(group, rows)}
           >
-            엑셀(CSV) 받기
+            <span className="md:hidden">CSV 받기</span>
+            <span className="hidden md:inline">엑셀(CSV) 받기</span>
           </button>
           <button
-            className="rounded bg-slate-900 px-3 py-1 text-white disabled:opacity-50"
+            className="rounded bg-slate-900 px-2 py-2 text-white disabled:opacity-50 md:px-3 md:py-1"
             disabled={loading}
             onClick={() => load(true)}
           >
@@ -406,7 +408,45 @@ export default function Bonds() {
           </div>
           {isAll && <AggTable title="발행사별 만기" rows={byIssuer} />}
 
-          <div className="overflow-x-auto rounded-lg border bg-white">
+          {/* 휴대폰: 채권 한 건을 카드로 */}
+          <ul className="space-y-2 md:hidden">
+            {rows.map((b, i) => (
+              <li key={`${b.issuer}-${b.issueDate}-${b.maturityDate}-${i}`} className="rounded-lg border bg-white p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold">
+                      {b.issuer}
+                      <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal">{b.rating ?? "무등급"}</span>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {isAll ? `${b.group} · ` : ""}{b.offering}{b.fxConverted ? " · 외화" : ""} · 발행 {b.issueDate}
+                    </div>
+                  </div>
+                  <div className="flex-none text-right">
+                    <div className="font-bold">{fmtEok(b.amount)}억</div>
+                    <div className="text-xs text-slate-500">{b.maturityDate}</div>
+                  </div>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-2 rounded bg-slate-50 p-2 text-center text-xs">
+                  <div><div className="text-slate-400">쿠폰</div><div className="font-medium">{fmtPct(b.coupon)}</div></div>
+                  <div><div className="text-slate-400">추정 민평</div><div className="font-medium">{b.estYield === null ? "-" : fmtPct(b.estYield)}</div></div>
+                  <div>
+                    <div className="text-slate-400">차이(bp)</div>
+                    <div className={`font-medium ${b.gapBp > 0 ? "text-red-600" : ""}`}>{b.gapBp === null ? "-" : b.gapBp}</div>
+                  </div>
+                </div>
+                {b.managers && b.managers !== "-" && (
+                  <div className="mt-1.5 text-xs text-slate-500">
+                    {isShinhan(b) && <span className="mr-1 rounded bg-blue-600 px-1 text-[10px] text-white">신한</span>}
+                    주관 {b.managers}
+                  </div>
+                )}
+              </li>
+            ))}
+            {!rows.length && <li className="rounded-lg border bg-white p-6 text-center text-sm text-slate-500">조건에 맞는 회사채가 없습니다.</li>}
+          </ul>
+
+          <div className="hidden overflow-x-auto rounded-lg border bg-white md:block">
             <table className="w-full min-w-[1100px] text-sm">
               <thead className="bg-slate-800 text-xs text-white">
                 <tr>
@@ -453,7 +493,13 @@ export default function Bonds() {
             </table>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border bg-white p-3">
+          <button
+            className="w-full rounded-lg border bg-white py-2 text-sm text-slate-600 md:hidden"
+            onClick={() => setShowBalances((v) => !v)}
+          >
+            DART 미상환 잔액 대조표 {showBalances ? "접기 ▲" : "보기 ▼"}
+          </button>
+          <div className={`overflow-x-auto rounded-lg border bg-white p-3 md:block ${showBalances ? "block" : "hidden"}`}>
             <h3 className="mb-1 text-sm font-semibold">DART 공시 '회사채 미상환 잔액' (잔존만기별, 억원)</h3>
             <p className="mb-2 text-xs text-slate-500">
               각사 최신 정기보고서 기준. 위 목록의 누락 여부를 대조하는 용도입니다(지주사는 종속회사 포함 연결 기준). 이 표는 등급 필터와 무관한 전체 잔액입니다.
