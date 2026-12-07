@@ -37,6 +37,9 @@ export const api = {
   getCalendar: (group = "전체", refresh = false) =>
     request(`/calendar?group=${encodeURIComponent(group)}${refresh ? "&refresh=1" : ""}`),
 
+  // 한국은행 ECOS 시장금리. 서버에 ECOS_API_KEY가 없으면 configured=false.
+  getMarketRates: () => request("/rates"),
+
   getAllNews: () => request("/news/all"),
   getCompanyNews: (corpName, display = 20) =>
     request(`/news/${encodeURIComponent(corpName)}?display=${display}`),

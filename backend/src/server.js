@@ -11,6 +11,7 @@ import { newsRouter } from "./routes/news.js";
 import { companyProfileRouter } from "./routes/companyProfile.js";
 import { bondsRouter } from "./routes/bonds.js";
 import { calendarRouter } from "./routes/calendar.js";
+import { getMarketRates } from "./services/ratesService.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,7 @@ const dartApiKey = process.env.DART_API_KEY || "";
 const naverClientId = process.env.NAVER_CLIENT_ID || "";
 const naverClientSecret = process.env.NAVER_CLIENT_SECRET || "";
 const appPassword = process.env.APP_PASSWORD || "";
+const ecosApiKey = process.env.ECOS_API_KEY || ""; // 선택: 시장금리 자동 갱신
 
 if (!dartApiKey || !naverClientId || !naverClientSecret) {
   console.warn(
@@ -60,7 +62,8 @@ app.use("/api/financials", financialsRouter({ dartApiKey }));
 app.use("/api/news", newsRouter({ naverClientId, naverClientSecret }));
 app.use("/api/company-profile", companyProfileRouter({ dartApiKey }));
 app.use("/api/bonds", bondsRouter({ dartApiKey }));
-app.use("/api/calendar", calendarRouter({ dartApiKey }));
+app.use("/api/calendar", calendarRouter({ dartApiKey, naverClientId, naverClientSecret }));
+app.get("/api/rates", async (_req, res) => res.json(await getMarketRates(ecosApiKey)));
 
 // 배포(프로덕션) 환경에서는 프론트엔드 빌드 결과물을 백엔드가 같이 서빙한다.
 // (로컬 개발 시에는 frontend/dist가 없으므로 이 블록은 자연히 건너뛴다.)

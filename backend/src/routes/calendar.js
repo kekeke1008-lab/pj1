@@ -2,10 +2,11 @@ import { Router } from "express";
 import { listCompanies } from "../services/companiesStore.js";
 import { getGroupBonds } from "../services/bondService.js";
 import { getGroupEvents } from "../services/eventService.js";
+import { getRatingNews } from "../services/ratingNewsService.js";
 import { ALL_GROUPS } from "./bonds.js";
 
 // 그룹 하나의 만기 일정(회사채·CP) + 공시 이벤트 + 메자닌 일정을 캘린더 이벤트 형식으로 만든다.
-async function loadGroup(apiKey, group, companies, refresh) {
+async function loadGroup(apiKey, naverKeys, group, companies, refresh) {
   const [bonds, ev] = await Promise.all([
     getGroupBonds(apiKey, companies, { refresh }),
     getGroupEvents(apiKey, companies, { refresh }),
@@ -40,6 +41,15 @@ async function loadGroup(apiKey, group, companies, refresh) {
     });
   }
   for (const e of ev.events) events.push(e);
+
+  // 등급 뉴스 대상 = 등록 업체 + 회사채를 발행한 국내 계열사(예: CJ CGV)
+  const tracked = companies.map((c) => c.corpName);
+  const squash = (s) => s.replace(/\(주\)|\s/g, "");
+  const known = new Set(tracked.map(squash));
+  const issuers = [...new Set(bonds.bonds.map((b) => b.issuer))].filter(
+    (n) => !known.has(squash(n)) && /[가-힣]|^CJ [A-Z]{2,4}$/.test(n) && !/^한국항공우주/.test(n)
+  );
+  events.push(...(await getRatingNews(naverKeys, [...tracked, ...issuers], { refresh })));
   return {
     events: events.map((e) => ({ ...e, group })),
     hybrids: bonds.hybrids.map((h) => ({ ...h, group })),
@@ -48,7 +58,8 @@ async function loadGroup(apiKey, group, companies, refresh) {
   };
 }
 
-export function calendarRouter({ dartApiKey }) {
+export function calendarRouter({ dartApiKey, naverClientId, naverClientSecret }) {
+  const naverKeys = { clientId: naverClientId, clientSecret: naverClientSecret };
   const router = Router();
 
   // GET /api/calendar?group=전체|그룹명[&refresh=1]
@@ -64,14 +75,10 @@ export function calendarRouter({ dartApiKey }) {
       return res.status(404).json({ error: `등록된 '${group}' 계열사가 없습니다` });
     }
     try {
+      // 네이버 뉴스 호출 제한 때문에 그룹을 하나씩 처리한다(DART 결과는 그룹별 캐시).
       const results = [];
-      for (let i = 0; i < groupNames.length; i += 2) {
-        const batch = groupNames.slice(i, i + 2);
-        results.push(
-          ...(await Promise.all(
-            batch.map((g) => loadGroup(dartApiKey, g, all.filter((c) => c.group === g), refresh))
-          ))
-        );
+      for (const g of groupNames) {
+        results.push(await loadGroup(dartApiKey, naverKeys, g, all.filter((c) => c.group === g), refresh));
       }
       res.json({
         group,

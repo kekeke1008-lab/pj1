@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client.js";
 
 // 추정 민평 = AA- 3년 기준금리 + 등급별 가산폭(가정). 실제 개별민평은 채권평가사 데이터라 공개 API로는 받을 수 없다.
+// 기준금리는 base가 null이면 한국은행 ECOS의 AA- 3년 민평(자동), 숫자면 사용자가 입력한 값.
+const FALLBACK_BASE = 4.392; // ECOS AA- 3년 민평 2026-12-04 (ECOS 키가 없을 때)
 const DEFAULT_ASSUMPTION = {
-  base: 4.4, // 금투협 고시 AA- 3년(2026.11.04, 2차 인용)
+  base: null,
   spreads: { "AA+": -25, AA: -12.5, "AA-": 0, "A+": 40, A: 75, "A-": 140, "BBB+": 300 },
 };
-const STORAGE_KEY = "bonds.assumption.v1";
+const STORAGE_KEY = "bonds.assumption.v2";
 const ALL = "전체"; // 담당업체 전체
 
 function loadAssumption() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (saved && typeof saved.base === "number" && saved.spreads) {
+    if (saved && (saved.base === null || typeof saved.base === "number") && saved.spreads) {
       return { base: saved.base, spreads: { ...DEFAULT_ASSUMPTION.spreads, ...saved.spreads } };
     }
   } catch {
@@ -156,6 +158,15 @@ export default function Bonds() {
   const [offering, setOffering] = useState("전체");
   const [assumption, setAssumption] = useState(loadAssumption);
   const [showAssumption, setShowAssumption] = useState(false);
+  const [market, setMarket] = useState(null);
+
+  useEffect(() => {
+    api.getMarketRates().then(setMarket).catch(() => setMarket(null));
+  }, []);
+
+  const autoRate = market?.rates?.aaMinus3y ?? null;
+  const baseRate = assumption.base ?? autoRate?.value ?? FALLBACK_BASE;
+  const effective = useMemo(() => ({ ...assumption, base: baseRate }), [assumption, baseRate]);
 
   useEffect(() => {
     api.listCompanies().then(({ companies }) => {
@@ -196,11 +207,11 @@ export default function Bonds() {
   const enriched = useMemo(() => {
     if (!data) return [];
     return data.bonds.map((b) => {
-      const estYield = estimatedYield(b.rating, assumption);
+      const estYield = estimatedYield(b.rating, effective);
       const gapBp = estYield !== null && b.coupon !== null ? Math.round((b.coupon - estYield) * 100) : null;
       return { ...b, estYield, gapBp };
     });
-  }, [data, assumption]);
+  }, [data, effective]);
 
   const years = useMemo(() => [...new Set(enriched.map((b) => b.maturityDate.slice(0, 4)))].sort(), [enriched]);
 
@@ -281,10 +292,17 @@ export default function Bonds() {
                 type="number"
                 step="0.01"
                 className="w-20 rounded border px-1 text-right"
-                value={assumption.base}
-                onChange={(e) => updateAssumption({ ...assumption, base: Number(e.target.value) })}
+                value={baseRate}
+                onChange={(e) => updateAssumption({ ...assumption, base: e.target.value === "" ? null : Number(e.target.value) })}
               />
               %
+              <span className="ml-1 text-xs text-slate-500">
+                {assumption.base !== null
+                  ? "(직접 입력)"
+                  : autoRate
+                    ? `(자동: ECOS ${autoRate.date} AA- 민평)`
+                    : "(ECOS 미연결 — 2026-12-04 값)"}
+              </span>
             </label>
             {Object.entries(assumption.spreads).map(([g, bp]) => (
               <label key={g} className="flex items-center gap-1">
@@ -306,7 +324,7 @@ export default function Bonds() {
             </button>
           </div>
           <p className="mt-2 text-xs text-slate-600">
-            기본값: 금투협 고시 AA- 3년 4.400%(2026.11.04, 2차 인용) + 등급별 가산폭은 과거 일반 수준을 가정한 값입니다.
+            기본값: 한국은행 ECOS AA- 3년 민평(자동 갱신, '기본값' 버튼으로 복귀) + 등급별 가산폭은 과거 일반 수준을 가정한 값입니다.
             잔존만기가 짧은 채권의 실제 민평은 3년물보다 낮을 수 있습니다. 실제 개별민평을 받으면 여기 숫자를 바꾸세요(이 브라우저에 저장).
           </p>
         </div>

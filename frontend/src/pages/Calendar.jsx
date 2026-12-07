@@ -9,6 +9,7 @@ const KINDS = [
   { key: "bond", label: "회사채 만기", chip: "bg-blue-100 text-blue-800 border-blue-200", dot: "bg-blue-500", on: true },
   { key: "shortTerm", label: "CP·전단채 만기", chip: "bg-sky-50 text-sky-800 border-sky-200", dot: "bg-sky-400", on: true },
   { key: "mezzanine", label: "메자닌 일정", chip: "bg-violet-100 text-violet-800 border-violet-200", dot: "bg-violet-500", on: true },
+  { key: "rating", label: "신용등급 뉴스", chip: "bg-amber-100 text-amber-800 border-amber-300", dot: "bg-amber-500", on: true },
   { key: "opportunity", label: "공시: 영업기회", chip: "bg-emerald-100 text-emerald-800 border-emerald-200", dot: "bg-emerald-500", on: true },
   { key: "risk", label: "공시: 리스크", chip: "bg-rose-100 text-rose-800 border-rose-200", dot: "bg-rose-500", on: true },
   { key: "info", label: "공시: 참고(실적·배당·정기보고서)", chip: "bg-slate-100 text-slate-700 border-slate-200", dot: "bg-slate-400", on: false },
@@ -48,7 +49,7 @@ function EventRow({ e }) {
       </div>
       {e.url && (
         <a href={e.url} target="_blank" rel="noreferrer" className="flex-none self-center text-xs text-blue-600 hover:underline">
-          공시
+          {e.type === "rating" ? "기사" : "공시"}
         </a>
       )}
     </li>
@@ -67,6 +68,11 @@ export default function Calendar() {
     return { year: n.getFullYear(), month: n.getMonth() };
   });
   const [selected, setSelected] = useState(null);
+  const [market, setMarket] = useState(null);
+
+  useEffect(() => {
+    api.getMarketRates().then(setMarket).catch(() => setMarket(null));
+  }, []);
 
   useEffect(() => {
     api.listCompanies().then(({ companies }) => setGroups([...new Set(companies.map((c) => c.group))]));
@@ -113,6 +119,8 @@ export default function Calendar() {
     .reverse()
     .slice(0, 20);
 
+  const ratingNews = (data?.events ?? []).filter((e) => e.type === "rating").reverse();
+
   const move = (delta) => {
     setSelected(null);
     setCursor(({ year, month }) => {
@@ -147,6 +155,20 @@ export default function Calendar() {
           </button>
         </div>
       </div>
+
+      {market?.rates?.aaMinus3y && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-white px-3 py-2 text-sm">
+          {["aaMinus3y", "bbbMinus3y", "ktb3y", "cp91"].map((k) =>
+            market.rates[k] ? (
+              <span key={k}>
+                <span className="text-slate-500">{market.rates[k].label}</span>{" "}
+                <span className="font-semibold">{market.rates[k].value.toFixed(3)}%</span>
+              </span>
+            ) : null
+          )}
+          <span className="text-xs text-slate-400">{market.rates.aaMinus3y.date} 기준 · {market.source}</span>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 text-xs">
         {KINDS.map((k) => (
@@ -220,7 +242,8 @@ export default function Calendar() {
                             title={`${e.title} ${fmtEok(e.amount)}`}
                           >
                             {e.shinhan ? "★" : ""}
-                            {e.company} {e.type === "disclosure" ? e.category : fmtEok(e.amount) || e.category}
+                            {e.company}{" "}
+                            {e.type === "disclosure" ? e.category : e.type === "rating" ? "등급뉴스" : fmtEok(e.amount) || e.category}
                           </div>
                         ))}
                         {evs.length > 3 && <div className="text-[10px] text-slate-500">+{evs.length - 3}건</div>}
@@ -277,6 +300,25 @@ export default function Calendar() {
             </div>
 
             <div className="rounded-lg border bg-white p-3">
+              <h3 className="mb-1 text-sm font-semibold">신용등급 뉴스 (최근 6개월)</h3>
+              <ul className="max-h-64 overflow-y-auto">
+                {ratingNews.map((e) => (
+                  <li key={e.id} className="border-t py-1.5 text-sm first:border-t-0">
+                    <a href={e.url} target="_blank" rel="noreferrer" className="hover:underline">{e.title}</a>
+                    <div className="text-xs text-slate-500">
+                      <span className={e.tone === "risk" ? "text-rose-600" : e.tone === "opportunity" ? "text-emerald-600" : ""}>
+                        {e.tone === "risk" ? "▼ 하향·부정" : e.tone === "opportunity" ? "▲ 상향·긍정" : "• 유지·기타"}
+                      </span>{" "}
+                      · {e.date} · {e.company}
+                    </div>
+                  </li>
+                ))}
+                {!ratingNews.length && <li className="py-2 text-sm text-slate-400">없음</li>}
+              </ul>
+              <p className="mt-1 text-[11px] text-slate-400">뉴스 제목 기준 자동 선별 — 확정 등급은 평가사 공시로 확인하세요</p>
+            </div>
+
+            <div className="rounded-lg border bg-white p-3">
               <h3 className="mb-1 text-sm font-semibold">최근 30일 영업기회·리스크 공시</h3>
               <ul>
                 {recent.map((e) => (
@@ -318,6 +360,7 @@ export default function Calendar() {
         <ul className="list-disc space-y-1 pl-5 text-xs text-slate-500">
           <li>회사채·CP 만기는 DART 정기보고서(최근 결산일) 기준입니다. CP·전단채는 결산일 이후 새로 발행된 물량이 빠져 있습니다.</li>
           <li>메자닌 일정은 CB·BW·EB 발행결정 공시(최근 6년)의 만기·전환청구 시작일입니다. 투자자 조기상환청구(풋) 일정은 공시 원문을 확인하세요.</li>
+          <li>신용등급 뉴스는 네이버 뉴스 제목에 회사명과 등급 변동 표현이 함께 있는 기사입니다(신용평가사는 무료 API가 없음).</li>
           <li>공시 분류(영업기회·리스크·참고)는 보고서명 기준 자동 분류입니다. 지주사가 낸 "자회사의 주요경영사항"은 지주사 이름으로 표시됩니다.</li>
         </ul>
       )}
