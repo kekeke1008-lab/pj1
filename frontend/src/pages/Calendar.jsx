@@ -69,7 +69,7 @@ export default function Calendar() {
     return { year: n.getFullYear(), month: n.getMonth() };
   });
   const [selected, setSelected] = useState(null);
-  const [allRatings, setAllRatings] = useState(false); // false면 회사채 만기는 A 이상만
+  const [allRatings, setAllRatings] = useState(false); // false면 회사채 만기는 A- 이상만
   const [market, setMarket] = useState(null);
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export default function Calendar() {
     load();
   }, [load]);
 
-  // 회사채 만기는 기본적으로 AAA~A 등급만
+  // 회사채 만기는 기본적으로 AAA~A- 등급만
   const events = useMemo(
     () => (data?.events ?? []).filter((e) => allRatings || e.type !== "bond" || isMainRating(e.rating)),
     [data, allRatings]
@@ -190,7 +190,7 @@ export default function Calendar() {
         ))}
         <label className="flex items-center gap-1 pl-2 text-slate-500">
           <input type="checkbox" checked={allRatings} onChange={(e) => setAllRatings(e.target.checked)} />
-          회사채 A- 이하·무등급 포함
+          회사채 BBB+ 이하·무등급 포함
         </label>
       </div>
 

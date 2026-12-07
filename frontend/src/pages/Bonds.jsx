@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client.js";
 import { MAIN_RATINGS, isMainRating } from "../utils/ratings.js";
 
-const OTHER = "기타·무등급"; // A- 이하 및 등급 없는 채권
+const OTHER = "기타·무등급"; // BBB+ 이하 및 등급 없는 채권
 
 // 추정 민평 = AA- 3년 기준금리 + 등급별 가산폭(가정). 실제 개별민평은 채권평가사 데이터라 공개 API로는 받을 수 없다.
 // 기준금리는 base가 null이면 한국은행 ECOS의 AA- 3년 민평(자동), 숫자면 사용자가 입력한 값.
