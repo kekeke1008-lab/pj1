@@ -22,6 +22,7 @@ async function loadGroup(apiKey, naverKeys, group, companies, refresh) {
       title: `${b.issuer} 회사채 만기`,
       company: b.issuer,
       amount: b.amount,
+      rating: b.rating,
       shinhan: /신한/.test(b.managers ?? ""),
       detail: [b.offering, b.rating && `등급 ${b.rating}`, b.coupon !== null && `쿠폰 ${b.coupon}%`, `발행 ${b.issueDate}`,
         b.fxConverted && "외화(환산액)", b.managers && `주관 ${b.managers}`].filter(Boolean).join(" · "),

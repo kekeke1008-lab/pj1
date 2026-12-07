@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client.js";
+import { MAIN_RATINGS, isMainRating } from "../utils/ratings.js";
+
+const OTHER = "기타·무등급"; // A- 이하 및 등급 없는 채권
 
 // 추정 민평 = AA- 3년 기준금리 + 등급별 가산폭(가정). 실제 개별민평은 채권평가사 데이터라 공개 API로는 받을 수 없다.
 // 기준금리는 base가 null이면 한국은행 ECOS의 AA- 3년 민평(자동), 숫자면 사용자가 입력한 값.
@@ -156,6 +159,7 @@ export default function Bonds() {
   const [error, setError] = useState(null);
   const [year, setYear] = useState("");
   const [offering, setOffering] = useState("전체");
+  const [ratingsOn, setRatingsOn] = useState(() => new Set(MAIN_RATINGS));
   const [assumption, setAssumption] = useState(loadAssumption);
   const [showAssumption, setShowAssumption] = useState(false);
   const [market, setMarket] = useState(null);
@@ -220,10 +224,26 @@ export default function Bonds() {
       enriched.filter(
         (b) =>
           (year === "전체" || !year || b.maturityDate.startsWith(year)) &&
-          (offering === "전체" || (offering === "공모" ? b.offering === "공모" : b.offering !== "공모"))
+          (offering === "전체" || (offering === "공모" ? b.offering === "공모" : b.offering !== "공모")) &&
+          ratingsOn.has(isMainRating(b.rating) ? b.rating : OTHER)
       ),
-    [enriched, year, offering]
+    [enriched, year, offering, ratingsOn]
   );
+
+  // 등급 필터 때문에 빠진 채권(같은 연도·공모/사모 조건 안에서)
+  const hidden = enriched.filter(
+    (b) =>
+      (year === "전체" || !year || b.maturityDate.startsWith(year)) &&
+      (offering === "전체" || (offering === "공모" ? b.offering === "공모" : b.offering !== "공모")) &&
+      !ratingsOn.has(isMainRating(b.rating) ? b.rating : OTHER)
+  );
+  const toggleRating = (r) =>
+    setRatingsOn((prev) => {
+      const next = new Set(prev);
+      if (next.has(r)) next.delete(r);
+      else next.add(r);
+      return next;
+    });
 
   const total = rows.reduce((s, b) => s + (b.amount ?? 0), 0);
   const shinhan = rows.filter(isShinhan);
@@ -280,6 +300,24 @@ export default function Bonds() {
             {loading ? "불러오는 중…" : "DART 새로고침"}
           </button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="mr-1 text-slate-500">신용등급</span>
+        {[...MAIN_RATINGS, OTHER].map((r) => (
+          <button
+            key={r}
+            onClick={() => toggleRating(r)}
+            className={`rounded-full border px-2 py-1 ${ratingsOn.has(r) ? "border-slate-900 bg-slate-900 text-white" : "bg-white text-slate-400"}`}
+          >
+            {r}
+          </button>
+        ))}
+        {hidden.length > 0 && (
+          <span className="ml-1 text-slate-500">
+            등급 필터로 제외: {hidden.length}건 {fmtEok(hidden.reduce((s, b) => s + (b.amount ?? 0), 0))}억원
+          </span>
+        )}
       </div>
 
       {showAssumption && (
@@ -418,7 +456,7 @@ export default function Bonds() {
           <div className="overflow-x-auto rounded-lg border bg-white p-3">
             <h3 className="mb-1 text-sm font-semibold">DART 공시 '회사채 미상환 잔액' (잔존만기별, 억원)</h3>
             <p className="mb-2 text-xs text-slate-500">
-              각사 최신 정기보고서 기준. 위 목록의 누락 여부를 대조하는 용도입니다(지주사는 종속회사 포함 연결 기준).
+              각사 최신 정기보고서 기준. 위 목록의 누락 여부를 대조하는 용도입니다(지주사는 종속회사 포함 연결 기준). 이 표는 등급 필터와 무관한 전체 잔액입니다.
             </p>
             <table className="w-full min-w-[800px] text-sm">
               <thead className="text-xs text-slate-500">
