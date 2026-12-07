@@ -1,38 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client.js";
 import { MAIN_RATINGS, isMainRating } from "../utils/ratings.js";
+import { DEFAULT_ASSUMPTION, FALLBACK_BASE, estimatedYield, loadAssumption, saveAssumption } from "../utils/yields.js";
 
 const OTHER = "기타·무등급"; // BBB+ 이하 및 등급 없는 채권
 
-// 추정 민평 = AA- 3년 기준금리 + 등급별 가산폭(가정). 실제 개별민평은 채권평가사 데이터라 공개 API로는 받을 수 없다.
-// 기준금리는 base가 null이면 한국은행 ECOS의 AA- 3년 민평(자동), 숫자면 사용자가 입력한 값.
-const FALLBACK_BASE = 4.392; // ECOS AA- 3년 민평 2026-12-04 (ECOS 키가 없을 때)
-const DEFAULT_ASSUMPTION = {
-  base: null,
-  spreads: { "AA+": -25, AA: -12.5, "AA-": 0, "A+": 40, A: 75, "A-": 140, "BBB+": 300 },
-};
-const STORAGE_KEY = "bonds.assumption.v2";
 const ALL = "전체"; // 담당업체 전체
-
-function loadAssumption() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (saved && (saved.base === null || typeof saved.base === "number") && saved.spreads) {
-      return { base: saved.base, spreads: { ...DEFAULT_ASSUMPTION.spreads, ...saved.spreads } };
-    }
-  } catch {
-    // 저장소를 쓸 수 없는 환경이면 기본값
-  }
-  return DEFAULT_ASSUMPTION;
-}
-
-function saveAssumption(a) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(a));
-  } catch {
-    // 무시
-  }
-}
 
 const eok = (won) => (won === null || won === undefined ? null : won / 1e8);
 const fmtEok = (won) => {
@@ -42,11 +15,6 @@ const fmtEok = (won) => {
 const fmtPct = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v) ? "-" : `${v.toFixed(d)}%`);
 const quarterOf = (date) => `Q${Math.ceil(Number(date.slice(5, 7)) / 3)}`;
 const isShinhan = (b) => /신한/.test(b.managers ?? "");
-
-function estimatedYield(rating, assumption) {
-  if (!rating || !(rating in assumption.spreads)) return null;
-  return assumption.base + assumption.spreads[rating] / 100;
-}
 
 function weighted(list, valueOf) {
   let num = 0;

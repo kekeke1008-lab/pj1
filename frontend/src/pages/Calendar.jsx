@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
-import { isMainRating } from "../utils/ratings.js";
+import { MAIN_RATINGS, isMainRating } from "../utils/ratings.js";
+import { FALLBACK_BASE, estimatedYield, loadAssumption } from "../utils/yields.js";
 
 const ALL = "전체";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -71,6 +72,9 @@ export default function Calendar() {
   const [selected, setSelected] = useState(null);
   const [allRatings, setAllRatings] = useState(false); // false면 회사채 만기는 A- 이상만
   const [market, setMarket] = useState(null);
+  const [assumption] = useState(loadAssumption); // 회사채 만기 페이지의 '민평 가정'
+  const aaMinus = market?.rates?.aaMinus3y ?? null;
+  const yieldBase = { ...assumption, base: assumption.base ?? aaMinus?.value ?? FALLBACK_BASE };
   const listRef = useRef(null); // 휴대폰에서 날짜를 누르면 상세 목록으로 이동
 
   useEffect(() => {
@@ -170,19 +174,27 @@ export default function Calendar() {
         </div>
       </div>
 
-      {market?.rates?.aaMinus3y && (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border bg-white px-3 py-2 text-sm md:flex md:flex-wrap md:items-center md:gap-x-4">
-          {["aaMinus3y", "bbbMinus3y", "ktb3y", "cp91"].map((k) =>
-            market.rates[k] ? (
-              <span key={k}>
-                <span className="text-slate-500">{market.rates[k].label}</span>{" "}
-                <span className="font-semibold">{market.rates[k].value.toFixed(3)}%</span>
-              </span>
-            ) : null
-          )}
-          <span className="col-span-2 text-xs text-slate-400">{market.rates.aaMinus3y.date} 기준 · {market.source}</span>
+      <div className="rounded-lg border bg-white px-3 py-2">
+        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="text-sm font-semibold">회사채 우량등급 금리 (3년)</h3>
+          <span className="text-[11px] text-slate-400">
+            {aaMinus ? `${aaMinus.date} 기준 · AA-는 한국은행 ECOS 민평, 나머지는 추정` : "ECOS 미연결 — 2026-12-04 AA- 민평 기준 추정"}
+          </span>
         </div>
-      )}
+        <div className="grid grid-cols-4 gap-1 text-center md:grid-cols-7">
+          {MAIN_RATINGS.map((r) => {
+            const actual = r === "AA-" && assumption.base === null && assumption.spreads["AA-"] === 0 && aaMinus;
+            const value = estimatedYield(r, yieldBase);
+            return (
+              <div key={r} className={`rounded border px-1 py-1 ${actual ? "border-slate-900 bg-slate-50" : "border-slate-100"}`}>
+                <div className="text-xs text-slate-500">{r}</div>
+                <div className="text-sm font-semibold">{value === null ? "-" : `${value.toFixed(2)}%`}</div>
+                <div className="text-[10px] text-slate-400">{actual ? "실측" : "추정"}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="flex flex-wrap gap-2 text-xs">
         {KINDS.map((k) => (
